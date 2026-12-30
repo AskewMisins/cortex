@@ -11,6 +11,8 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(CortexMediaPlugin.class);
         registerPlugin(CortexFilesPlugin.class);
+        registerPlugin(CortexReportPlugin.class);
+        CortexReportPlugin.install(this);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

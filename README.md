@@ -213,6 +213,19 @@ Downloads are in the Android app only, and start once you've picked a folder. At
 
 Episodes only download when you tap Download yourself, because they're long.
 
+### 7. Something goes wrong?
+
+![The bottom of Settings, and the page Report a problem, with four numbered outlines](docs/guide/8-report.jpg)
+
+1. **Your version.** Tap it to see on GitHub if there's a new one. The app never looks by itself.
+2. **Report a problem** shows a text with what went wrong. If Cortex crashed, it asks once if you want to see it.
+3. **Read it first. I can't see it unless you send it to me.**
+4. **Copy** it, and paste it in a [bug report](https://github.com/AskewMisins/cortex/issues/new).
+
+**In the report:** the versions, your phone model, memory and storage, Wi-Fi or mobile data, errors, and the last things the app did. **Not in it:** your name, passwords, server addresses, songs, playlists or what you searched for. The list stays on your phone and forgets everything after 7 days.
+
+Bug reports on GitHub are public. Did you find a security problem? Use the [private form](https://github.com/AskewMisins/cortex/security/advisories/new) instead. Want credit for finding a bug? Say so, and your name goes in the list of changes.
+
 ## How it works
 
 ![Drawing: your phone talks to the Cortex server at home, and the Cortex server talks to your Navidrome or Jellyfin. Likes, history and the radio stay on your machines](docs/guide/how-it-works.svg)
@@ -274,13 +287,14 @@ What it does to protect itself:
 - **10 wrong passwords from one address, and that address waits 15 minutes.**
 - Song ids are checked before they go to your music server.
 - **Only pictures and sound pass through.** If a music server sends anything else, like a web page, Cortex refuses it.
+- **Only the Cortex server's own user can read its data folder**, because the login tokens for your music server are in there.
 - **Logins are matched by server address and user name only**, so another server can't pretend to be yours.
 
 What it doesn't do:
 
 - **It has no HTTPS by itself.** Passwords travel in plain text between the app and the Cortex server. At home or through a VPN that stays inside your own network; on the internet it doesn't.
 - **With `ADD_SERVERS=on`, logged-in users can add other servers**, and then the Cortex server connects to that address for them. It's off by default.
-- **A login lasts a year** until you log out.
+- **A login only ends after a year without use,** or when you log out.
 - **No one has checked its security** except me and the AI that wrote it.
 
 ## What isn't tested
@@ -293,6 +307,8 @@ What it doesn't do:
 - **iPhone:** not at all. The web version might work in Safari. There's no iPhone app.
 
 ## What's new
+
+**1.1:** "Report a problem", your version with a link to new ones, and two security fixes. See [the list of changes](CHANGELOG.md).
 
 **1.0** (2026) is the first public version. It's the app I use every day, cleaned up so it works without my server. This cleaned-up version is new, so it has had less testing.
 

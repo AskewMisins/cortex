@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { api, cover, streamUrl, QUALITIES, setNetListener } from './api.js';
 import * as DL from './downloads.js';
+import * as R from './report.js';
 
 // Two audio "decks" so the next song can fade in while this one fades out (crossfade). `audio` is the live deck;
 // events from the other deck are ignored (see on()).
@@ -237,6 +238,7 @@ function load(i, autoplay = true, at = 0, fade = 0) {
   saveEpisode();
   const s = state.queue[i];
   if (!s) { stopFade(); audio.pause(); set({ index: -1, playing: false }); return; }
+  R.step('song_started');
   // gapless: the next song may already be loaded in the other deck -> just start that one
   const ready = !at && readyDeck && readyDeck.id === s.id && readyDeck.el !== audio ? readyDeck : null;
   readyDeck = null;
@@ -488,21 +490,24 @@ export function removeFromQueue(i) {
 
 // Pauses the user makes (button, notification, headphones) vs. Android pausing us for another app's sound.
 let userPaused = false;
-const userPause = () => { userPaused = true; CortexMedia?.cancelResume().catch(() => {}); stopFade(); audio.pause(); };
+const userPause = () => { R.step('paused'); userPaused = true; CortexMedia?.cancelResume().catch(() => {}); stopFade(); audio.pause(); };
 export const toggle = () => {
   if (state.index < 0) return;
   if (!audio.paused) { userPause(); return; }
+  R.step('resumed');
   userPaused = false;
   CortexMedia?.cancelResume().catch(() => {});
   if (wakeResume()) { audio.play().catch(() => {}); schedulePrefetch(); return; }
   audio.play().catch(() => {});
 };
-export const next = () => {
+export const next = (auto) => {
+  if (auto !== true) R.step('next');
   const n = nextIndex();
   if (n >= 0) load(n);
   else { audio.pause(); maybeRefill(true).then(() => { if (state.index + 1 < state.queue.length) load(state.index + 1); }); }
 };
 export const prev = () => {
+  R.step('previous');
   if (state.position > 4 || state.index <= 0) return seek(0);
   load(state.index - 1);
 };
@@ -523,8 +528,20 @@ export const seek = (sec) => {
 };
 
 // ---------- like / dislike ----------
+// for "Report a problem": what the Cortex server says it is, and private words the report must never show
+let meName = '';
+let serverVersion = '';
+export const reportServerVersion = () => serverVersion;
+R.setKnown(() => {
+  const k = [meName];
+  for (const s of state.queue.slice(Math.max(0, state.index - 100), state.index + 100)) k.push(s.title, s.artist, s.album);
+  for (const d of DL.downloaded().slice(0, 300)) k.push(d.song?.title, d.song?.artist, d.song?.album);
+  return k;
+});
 export async function loadMe() {
   const me = await api.me();
+  meName = me.username || '';
+  serverVersion = me.version || '';
   set({ liked: new Set(me.liked), disliked: new Set(me.disliked), features: me.features || [] });
   const q = me.prefs?.quality;
   if (q && QUALITIES[q] && q !== state.quality) { localStorage.setItem('quality', q); set({ quality: q }); clearPrefetch(); }
@@ -596,8 +613,9 @@ async function maybeRefill(force = false) {
     const have = new Set(state.queue.map((s) => s.id));
     const add = songs.filter((s) => !have.has(s.id) && !state.disliked.has(s.id));
     set({ queue: [...state.queue, ...add] });
+    R.step('radio_added', add.length);
     schedulePrefetch();
-  } catch { /* try again on next track */ }
+  } catch { R.step('radio_failed'); /* try again on next track */ }
   set({ loadingRadio: false });
 }
 
@@ -618,9 +636,14 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { sto
 // safety net: the song being faded out reached its end -> finish the fade (new song at full volume)
 for (const d of [deckA, deckB]) d.addEventListener('ended', () => { if (d === fadingOut) stopFade(); });
 window.addEventListener('pagehide', () => persist(true));
-on('waiting', () => set({ buffering: true }));
-on('playing', () => { errors = 0; set({ buffering: false }); });
+let stallAt = 0;
+on('waiting', () => { stallAt = Date.now(); set({ buffering: true }); });
+on('playing', () => {
+  if (stallAt && Date.now() - stallAt > 1500) R.step('stream_stalled', (Date.now() - stallAt) / 1000);
+  stallAt = 0; errors = 0; set({ buffering: false });
+});
 on('ended', () => {
+  R.step('song_ended');
   if (sleep.endOfSong) { if (tracked.song && !tracked.counted) { tracked.counted = true; api.play(tracked.song, 'play', state.context); } sleepStop(); return; }
   if (isPodcast()) { set({ position: state.duration || state.position }); saveEpisode(true, true); }
   if (tracked.song && !tracked.counted) { tracked.counted = true; api.play(tracked.song, 'play', state.context); }
@@ -630,7 +653,7 @@ on('ended', () => {
     audio.play().catch(() => {});
     return;
   }
-  next();
+  next(true); // the song ended by itself: not a skip
 });
 on('loadedmetadata', () => {
   const d = (srcKind === 'blob' || srcKind === 'local' || state.quality === 'high') && isFinite(audio.duration) ? audio.duration : 0;
@@ -656,6 +679,7 @@ on('timeupdate', () => {
 let errors = 0;
 on('error', () => {
   if (state.index < 0 || !audio.src) return;
+  R.step('stream_failed');
   if (state.offline) {
     // no server: jump to the next song that's on the phone, else stop (don't burn through the queue)
     const i = state.queue.findIndex((x, j) => j > state.index && (x.local || DL.isDownloaded(x.id)));

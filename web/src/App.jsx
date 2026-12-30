@@ -5,6 +5,8 @@ import * as DL from './downloads.js';
 import { CHANGELOG, APP_VERSIONS } from './changelog.js';
 import { THEMES, currentTheme, applyTheme } from './themes.js';
 import * as P from './player.js';
+import * as R from './report.js';
+R.startReporting();
 import * as Ic from './icons.jsx';
 import { SwipeRow, ReorderList, ArtSwipe } from './gestures.jsx';
 import { QUALITIES } from './api.js';
@@ -34,6 +36,15 @@ export default function App() {
   const knownLogin = IS_APP ? !!localStorage.getItem('appToken') : !!localStorage.getItem('c:home');
   const [auth, setAuth] = useState(knownLogin ? 'in' : 'checking'); // checking | in | out
   const route = useRoute();
+  useEffect(() => { R.pageOpened(route.parts[0]); }, [route.parts[0]]);
+  // after a crash: one small question at the next start, once per crash
+  useEffect(() => {
+    if (auth !== 'in') return;
+    const t = setTimeout(async () => {
+      if (await R.stoppedLastTime() && await P.ask({ title: 'Cortex stopped last time. See the report?', confirm: 'See the report', cancel: 'Not now' })) go('/report');
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [auth]);
 
   useEffect(() => {
     // offline is fine for someone who logged in before; a fresh install with no login always gets the login screen
@@ -65,6 +76,7 @@ export default function App() {
   else if (view === 'themes') page = <ThemesPage />;
   else if (view === 'settings-playback') page = <PlaybackSettingsPage />;
   else if (view === 'patch-notes') page = <PatchNotesPage />;
+  else if (view === 'report') page = <ReportPage />;
   else if (view === 'settings-downloads') page = <DownloadSettingsPage />;
   else if (view === 'history') page = <HistoryPage />;
   else if (view === 'wrapped') page = <WrappedPage />;
@@ -1082,7 +1094,7 @@ function Dialog() {
         {d.items && <ul className="dialog-list">{d.items.map((x) => <li key={x}>{x}</li>)}</ul>}
         {d.input && <input ref={ref} className="dialog-input" value={val} placeholder={d.placeholder || ''} onChange={(e) => setVal(e.target.value)} aria-label={d.title} />}
         <div className="dialog-actions">
-          {!d.noCancel && <button type="button" className="btn" onClick={() => P.closeDialog(null)}>Cancel</button>}
+          {!d.noCancel && <button type="button" className="btn" onClick={() => P.closeDialog(null)}>{d.cancel || 'Cancel'}</button>}
           {d.alt && <button type="button" className={'btn' + (d.danger === 'alt' ? ' danger' : '')} onClick={() => P.closeDialog('alt')}>{d.alt}</button>}
           <button type="submit" className={'btn ' + (d.danger === 'confirm' ? 'danger-fill' : 'primary')}>{d.confirm}</button>
         </div>
@@ -1316,7 +1328,9 @@ function Settings({ onLogout }) {
         <Servers />
         <h2>Account</h2>
         <button className="btn outline" onClick={logout}>Log out</button>
-        <button className="footer-link" onClick={() => go('/patch-notes')}>Patch notes · Cortex {appVersion()}</button>
+        <button className="footer-link version-link" onClick={() => R.openGitHub('/releases/latest')}>Cortex {appVersion()} · Look for a new version</button>
+        <button className="footer-link" onClick={() => go('/patch-notes')}>Patch notes</button>
+        <button className="footer-link" onClick={() => go('/report')}>Report a problem</button>
       </main>
     </>
   );
@@ -1352,6 +1366,30 @@ function PatchNotesPage() {
           <ul className="dialog-list">{v.items.map((x) => <li key={x}>{x}</li>)}</ul>
         </div>
       ))}
+    </SubPage>
+  );
+}
+
+// "Report a problem": the user reads the whole report, then copies it. Nothing is sent anywhere by the app.
+function ReportPage() {
+  const [text, setText] = useState('');
+  const make = useCallback(() => { R.makeReport({ app: 'Cortex', appVersion: appVersion(), serverVersion: P.reportServerVersion() }).then(setText); }, []);
+  useEffect(() => { make(); }, [make]);
+  const copy = async () => P.toast((await R.copyText(text)) ? 'Report copied' : 'Couldn’t copy. Select the text and copy it by hand.');
+  const clear = async () => {
+    if (!(await P.ask({ title: 'Clear the report?', message: 'This deletes the saved steps, errors and last crash on this phone.', confirm: 'Clear', danger: 'confirm' }))) return;
+    await R.clearReport(); make(); P.toast('Cleared');
+  };
+  return (
+    <SubPage title="Report a problem">
+      <p className="muted list-sub">I can’t see this unless you send it to me. Read it first, then copy it.</p>
+      <pre className="report-text" aria-label="The report">{text || 'Making the report…'}</pre>
+      <div className="report-actions">
+        <button className="btn primary" onClick={copy} disabled={!text}>Copy</button>
+        <button className="btn outline" onClick={() => R.openGitHub('/issues/new')}>Open GitHub</button>
+        <button className="btn outline" onClick={clear}>Clear</button>
+      </div>
+      <p className="muted report-small">Bug reports on GitHub are public. If you found a security problem, use the private form there (Security, Report a vulnerability). Want credit for finding it? Say so, and your name goes in the list of changes.</p>
     </SubPage>
   );
 }

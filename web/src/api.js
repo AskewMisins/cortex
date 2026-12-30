@@ -3,6 +3,7 @@
 // Android app: the interface is bundled in the app (works offline), so requests go to the server's full address with a
 // bearer token, and audio/cover URLs carry a media token (an <audio> tag can't send headers).
 import { Capacitor } from '@capacitor/core';
+import { step } from './report.js';
 export class AuthError extends Error {}
 
 export const IS_APP = Capacitor.isNativePlatform();
@@ -42,6 +43,7 @@ async function req(path, opts = {}) {
     // slow is not offline: a timed-out request (phone busy downloading songs, weak signal) only fails this request;
     // the offline banner is for real connection errors
     if (e?.name === 'TimeoutError' || e?.name === 'AbortError') {
+      step('server_slow');
       // one quick check: if even that fails, we really are offline (e.g. a VPN on, no internet)
       const headers2 = IS_APP && appToken() ? { authorization: `Bearer ${appToken()}` } : undefined;
       fetch(serverBase() + '/api/me', { credentials: IS_APP ? 'omit' : 'same-origin', headers: headers2, signal: AbortSignal.timeout(6000) })
@@ -49,11 +51,13 @@ async function req(path, opts = {}) {
         .catch(() => netListener(false, 'Can’t reach the server. Check your connection or VPN.'));
       throw new Error('The server is slow right now. Try again.');
     }
+    step('server_unreachable');
     netListener(false, 'Can’t reach the server. Check your connection or VPN.');
     throw new Error('Can’t reach the server');
   }
   let data = null;
   try { data = await res.json(); } catch { /* empty */ }
+  if (!res.ok) step('server_status', res.status);
   if (res.status === 503 || res.status === 502 || res.status === 504) {
     netListener(false, data?.error || 'The music server isn’t responding.');
     throw new Error(data?.error || 'The music server isn’t responding');
@@ -74,7 +78,7 @@ const slim = (s) => ({ id: s.id, artistId: s.artistId, artist: s.artist, genre: 
 
 export const api = {
   loginInfo: () => req('/api/login-info'),
-  login: (username, password, server) => post('/api/login', { username, password, server, app: IS_APP }).then((r) => { setAppLogin(r); return r; }),
+  login: (username, password, server) => post('/api/login', { username, password, server, app: IS_APP }).then((r) => { setAppLogin(r); step('login_ok'); return r; }, (e) => { step('login_failed'); throw e; }),
   servers: () => req('/api/servers'),
   addServer: (server, username, password, name) => post('/api/servers', { server, username, password, name }),
   serverAction: (id, action, body = {}) => post(`/api/servers/${id}/${action}`, body),
@@ -87,7 +91,7 @@ export const api = {
   wrapped: (year) => req(`/api/wrapped${year ? `?year=${year}` : ''}`),
   podcast: (id) => req(`/api/podcasts/${encodeURIComponent(id)}`),
   podcastProgress: (id, position, duration, done) => post('/api/podcast-progress', { id, position, duration, done }).catch(() => {}),
-  logout: () => post('/api/logout', {}).finally(() => setAppLogin(null)),
+  logout: () => post('/api/logout', {}).finally(() => { setAppLogin(null); step('logged_out'); }),
   me: () => req('/api/me'),
   savePrefs: (p) => post('/api/prefs', p),
   home: () => req('/api/home'),

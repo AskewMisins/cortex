@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, mkdirSync, writeFileSync, chmodSync, statSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { musicFile } from '../server/loudness.js';
@@ -36,9 +37,10 @@ async function fakeJellyfin({ evil = false, id = 'SAMEID123' } = {}) {
   return `http://127.0.0.1:${port}`;
 }
 
-async function cortex(env = {}) {
+async function cortex(env = {}, prepare) {
   const port = await freePort();
   const dir = mkdtempSync(join(tmpdir(), 'cortex-test-'));
+  if (prepare) prepare(dir);
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], {
     cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
     env: { PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', DB_FILE: join(dir, 'cortex.db'), LYRICS_SEARCH: 'off', ...env },
@@ -48,7 +50,7 @@ async function cortex(env = {}) {
   cleanup.push(() => { child.kill(); rmSync(dir, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100; i++) { try { await fetch(base + '/api/login-info'); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
-  return { base, child, log: () => log };
+  return { base, child, dir, log: () => log };
 }
 
 const login = (base, body, headers = {}) => fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ app: true, ...body }) });
@@ -148,4 +150,50 @@ test('7. a new login never lands in a profile somebody else made (name squatting
     const list = (await (await fetch(base + '/api/servers', { headers: { authorization: `Bearer ${t}` } })).json()).servers;
     assert.ok(list.every((c) => c.url !== real));
   }
+});
+
+test('8. the data folder and database are private (700/600), also when an older version made them open', async () => {
+  const { base, dir } = await cortex({}, (d) => {
+    // what older versions left behind: everything readable for every user on the machine
+    chmodSync(d, 0o775);
+    new DatabaseSync(join(d, 'cortex.db')).close();
+    writeFileSync(join(d, 'cover.key'), 'a'.repeat(64));
+    for (const f of ['cortex.db', 'cover.key']) chmodSync(join(d, f), 0o644);
+  });
+  const good = await fakeJellyfin();
+  assert.equal((await login(base, { username: 'u', password: 'secret', server: good })).status, 200); // writes -wal/-shm
+  const mode = (f) => (statSync(join(dir, f)).mode & 0o777).toString(8);
+  assert.equal(mode(''), '700');
+  for (const f of ['cortex.db', 'cortex.db-wal', 'cortex.db-shm', 'cover.key']) assert.equal(mode(f), '600', f);
+});
+
+test('9. a login unused for a year is refused and removed; one in use keeps working', async () => {
+  const good = await fakeJellyfin();
+  const { base, dir } = await cortex({ MUSIC_SERVER_URL: good });
+  const a = await (await login(base, { username: 'old', password: 'secret' })).json();
+  const b = await (await login(base, { username: 'used', password: 'secret' })).json();
+  const db = new DatabaseSync(join(dir, 'cortex.db'));
+  const day = 24 * 3600_000;
+  db.prepare('UPDATE sessions SET last_seen=? WHERE id=?').run(Date.now() - 366 * day, a.token);
+  db.prepare('UPDATE sessions SET last_seen=? WHERE id=?').run(Date.now() - 364 * day, b.token);
+  const me = (t) => fetch(base + '/api/me', { headers: { authorization: `Bearer ${t}` } }).then((r) => r.status);
+  assert.equal(await me(a.token), 401);
+  assert.equal(db.prepare('SELECT count(*) n FROM sessions WHERE id=?').get(a.token).n, 0, 'old session removed');
+  assert.equal((await fetch(`${base}/rest/stream?id=x&mt=${a.mediaToken}`)).status, 401, 'old media token refused');
+  assert.equal(await me(b.token), 200);
+  assert.ok(Date.now() - db.prepare('SELECT last_seen FROM sessions WHERE id=?').get(b.token).last_seen < 60_000, 'use renews the year');
+  db.close();
+});
+
+test('10. a browser login that is used gets a fresh year-long cookie', async () => {
+  const good = await fakeJellyfin();
+  const { base, dir } = await cortex({ MUSIC_SERVER_URL: good });
+  const r = await login(base, { username: 'web', password: 'secret', app: false });
+  const sid = /sid=([a-f0-9]{64})/.exec(r.headers.get('set-cookie'))[1];
+  const db = new DatabaseSync(join(dir, 'cortex.db'));
+  db.prepare('UPDATE sessions SET last_seen=? WHERE id=?').run(Date.now() - 200 * 24 * 3600_000, sid);
+  const me = await fetch(base + '/api/me', { headers: { cookie: `sid=${sid}` } });
+  assert.equal(me.status, 200);
+  assert.match(me.headers.get('set-cookie') || '', new RegExp(`sid=${sid};.*Max-Age=31536000`));
+  db.close();
 });

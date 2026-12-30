@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { IS_APP, QUALITIES, cover, streamUrl, serverBase } from './api.js';
+import { step } from './report.js';
 
 export const Files = IS_APP ? registerPlugin('CortexFiles') : null;
 
@@ -120,15 +121,18 @@ async function pump() {
         let fileName = `${safe(s.artist)} - ${safe(s.title)}.${ext}`;
         for (let k = 2; taken.has(fileName.toLowerCase()); k++) fileName = `${safe(s.artist)} - ${safe(s.title)} (${k}).${ext}`;
         taken.add(fileName.toLowerCase());
+        step('download_started');
         const r = await Files.download({ url: streamUrl(s.id, job.quality), fileName, mime, key: s.id });
         let coverPath = null;
         if (s.cover) coverPath = (await Files.downloadInternal({ url: cover(s.cover, 512), name: `${safe(s.cover).replace(/\W+/g, '_')}.jpg` }).catch(() => null))?.path || null;
         index[s.id] = { song: s, uri: r.uri, coverPath, quality: job.quality, size: r.size || 0, at: Date.now(), played: Date.now(), reason: job.reason };
         save();
         makeRoom(null, 0); // the new file may have pushed it over
+        step('download_done');
       } catch (e) {
         if (String(e?.message || e).includes('NO_FOLDER')) { folder = null; queue.unshift(job); break; }
         failed++;
+        step('download_failed');
       }
       active = null;
       emit();

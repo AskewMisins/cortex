@@ -377,3 +377,11 @@ section > .muted.small { margin: 14px 0 6px; }
 /* lyrics: room above the first line and below the last, so the intro starts mid-screen and the end can centre */
 .lyrics { padding-top: 32vh; padding-bottom: 40vh; }
 
+
+/* Report a problem */
+.report-text { white-space: pre-wrap; word-break: break-word; font: 12px/1.5 ui-monospace, monospace; background: var(--card, #1a1a1a); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 14px 0; max-height: 42vh; overflow: auto; overscroll-behavior: contain; user-select: text; -webkit-user-select: text; }
+.report-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.report-actions .btn.outline { margin-top: 0; }
+.report-small { font-size: 12px; margin: 16px 0 24px; line-height: 1.5; }
+.footer-link + .footer-link { margin-top: 10px; }
+.version-link { font-size: 13px; opacity: .85; }

@@ -63,6 +63,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat {
     @Override
     public void onCreate() {
         super.onCreate();
+        CortexReportPlugin.install(this); // crashes while playing in the background (car, screen off)
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "Playback", NotificationManager.IMPORTANCE_LOW);
             ch.setShowBadge(false);

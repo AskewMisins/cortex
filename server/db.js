@@ -1,10 +1,31 @@
 // SQLite storage for the brain. Uses Node's built-in node:sqlite (no npm deps).
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, statSync, chmodSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 
+// The database holds the music servers' tokens: only the user Cortex runs as may read it.
+// Folder 700, files 600, at every start (also for a folder made by an older version). A folder that belongs to
+// another user (a bind mount) is left as it is, with one line in the log.
+export function lockDown(file) {
+  const dir = dirname(file);
+  const me = typeof process.getuid === 'function' ? process.getuid() : null;
+  const fix = (p, mode) => {
+    try {
+      if (!existsSync(p)) return true;
+      const st = statSync(p);
+      if (me !== null && st.uid !== me) return false;
+      if ((st.mode & 0o777) !== mode) chmodSync(p, mode);
+      return true;
+    } catch { return false; }
+  };
+  const ok = [fix(dir, 0o700), ...['', '-wal', '-shm'].map((x) => fix(file + x, 0o600)), fix(dir + '/cover.key', 0o600)];
+  if (ok.includes(false)) console.log(`note: could not make ${dir} private (it belongs to another user); check who can read it`);
+}
+
 export function openDb(file) {
-  mkdirSync(dirname(file), { recursive: true });
+  process.umask(0o077); // new files (database, -wal, -shm, cover.key) are private from the start
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  lockDown(file);
   const db = new DatabaseSync(file);
   db.exec(`
     PRAGMA journal_mode = WAL;

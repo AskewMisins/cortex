@@ -11,6 +11,7 @@ import { Library, NdError, connect, connections, newConnId, setGainSource } from
 import { Loudness } from './loudness.js';
 import { LyricsIndex } from './lyricsindex.js';
 
+const SERVER_VERSION = '1.1'; // shown in "Report a problem"
 const PORT = Number(process.env.PORT || 4570);
 const HOST = process.env.HOST || '127.0.0.1';
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -66,7 +67,7 @@ function coverSession(url) {
   const want = Buffer.from(coverToken(u));
   const got = Buffer.from(ct);
   if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
-  return db.prepare('SELECT * FROM sessions WHERE username=? ORDER BY last_seen DESC LIMIT 1').get(u) || null;
+  return fresh(db.prepare('SELECT * FROM sessions WHERE username=? ORDER BY last_seen DESC LIMIT 1').get(u) || null);
 }
 
 // Per-user settings kept on the server, so the phone forgetting localStorage doesn't reset them.
@@ -91,12 +92,26 @@ function cookies(req) {
 }
 
 // Browser: httpOnly cookie. Android app (its interface is bundled, so it's another origin): Authorization: Bearer <sid>.
-function getSession(req) {
+// A login lasts a year from its LAST use: someone who keeps using Cortex is never logged out.
+const LOGIN_MAX_IDLE = 365 * 24 * 3600_000;
+const fresh = (s) => {
+  if (!s) return null;
+  if (Date.now() - s.last_seen > LOGIN_MAX_IDLE) { db.prepare('DELETE FROM sessions WHERE id=?').run(s.id); return null; }
+  return s;
+};
+const sweepSessions = () => db.prepare('DELETE FROM sessions WHERE last_seen < ?').run(Date.now() - LOGIN_MAX_IDLE);
+sweepSessions();
+setInterval(sweepSessions, 24 * 3600_000).unref();
+const SID_COOKIE = (sid) => `sid=${sid}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000`;
+function getSession(req, res) {
   const bearer = /^Bearer\s+([a-f0-9]{64})$/i.exec(req.headers.authorization || '');
   const sid = bearer ? bearer[1] : cookies(req).sid;
   if (!sid) return null;
-  const s = db.prepare('SELECT * FROM sessions WHERE id=?').get(sid);
-  if (s && Date.now() - s.last_seen > 3600_000) db.prepare('UPDATE sessions SET last_seen=? WHERE id=?').run(Date.now(), sid);
+  const s = fresh(db.prepare('SELECT * FROM sessions WHERE id=?').get(sid));
+  if (s && Date.now() - s.last_seen > 3600_000) {
+    db.prepare('UPDATE sessions SET last_seen=? WHERE id=?').run(Date.now(), sid);
+    if (!bearer && res && !res.headersSent) res.setHeader('set-cookie', SID_COOKIE(sid)); // the browser's year starts again too
+  }
   return s || null;
 }
 
@@ -162,14 +177,14 @@ async function api(req, res, url) {
     const mediaToken = randomBytes(24).toString('hex');
     db.prepare(`INSERT INTO sessions (id, username, salt, token, jwt, created, last_seen, media_token) VALUES (?,?,'','','',?,?,?)`)
       .run(sid, conn.profile, Date.now(), Date.now(), mediaToken);
-    res.setHeader('set-cookie', `sid=${sid}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000`);
+    res.setHeader('set-cookie', SID_COOKIE(sid));
     // a fresh Navidrome token: catch up on loudness (index + new songs) in the background
     setTimeout(() => (process.env.MUSIC_DIR ? loud.scan() : loud.refreshIndex()).catch(() => {}), 2000);
     // the app keeps these on the phone (it can't use the cookie); the browser ignores them
     return json(res, 200, { username: conn.profile, name: r.name, ...(b.app ? { token: sid, mediaToken } : {}) });
   }
 
-  const s = getSession(req);
+  const s = getSession(req, res);
   if (!s) return json(res, 401, { error: 'Not logged in' });
 
   if (p === '/api/logout' && req.method === 'POST') {
@@ -231,7 +246,7 @@ async function api(req, res, url) {
     const ctx = await brain.context(s);
     return json(res, 200, { username: s.username, liked: [...ctx.likedIds], disliked: [...ctx.disliked],
       prefs: getPrefs(s.username), coverToken: coverToken(s.username), servers: lib.conns.length,
-      features: [] });
+      features: [], version: SERVER_VERSION });
   }
   if (p === '/api/prefs' && req.method === 'POST') {
     const prefs = await body(req);
@@ -498,7 +513,7 @@ async function media(req, res, url) {
   const kind = MEDIA[url.pathname.slice(6).replace(/\.view$/, '')];
   if (!kind) return json(res, 404, { error: 'Not found' });
   const mt = url.searchParams.get('mt');
-  const s = getSession(req) || (mt && /^[a-f0-9]{48}$/.test(mt) ? db.prepare('SELECT * FROM sessions WHERE media_token=?').get(mt) : null)
+  const s = getSession(req, res) || (mt && /^[a-f0-9]{48}$/.test(mt) ? fresh(db.prepare('SELECT * FROM sessions WHERE media_token=?').get(mt)) : null)
     || (kind === 'cover' ? coverSession(url) : null);
   if (!s) return json(res, 401, { error: 'Not logged in' });
   const id = url.searchParams.get('id');
