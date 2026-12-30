@@ -1,0 +1,25 @@
+# For your home network or VPN. Don't open this port to the internet.
+# Cortex server. Copy .env.example to .env, fill it in, then:  docker compose up -d --build
+# Then open http://<this machine>:4570 in a browser, or type that address in the app.
+services:
+  cortex:
+    build: .
+    image: cortex:local
+    container_name: cortex
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${CORTEX_PORT:-4570}:4570"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # lets MUSIC_SERVER_URL point at a server on this same machine
+    volumes:
+      - ./data:/app/data                       # your likes, history and settings (back this folder up)
+      # Optional: your music folder, read-only, for "Even out volume" and the Chill/Gym/Party mixes.
+      # It must be the same folder your music server reads. Uncomment, and set MUSIC_DIR=/music in .env:
+      # - /path/to/your/music:/music:ro
+    mem_limit: 384m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"

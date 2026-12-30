@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" font-family="DejaVu Sans, Arial, sans-serif" role="img" aria-label="Your phone talks to the Cortex server at home. The Cortex server keeps likes, history and the radio, and talks to your music servers. Everything stays on your own machines.">
+  <rect width="960" height="360" rx="18" fill="#16161a"/>
+  <rect x="20" y="20" width="920" height="270" rx="16" fill="none" stroke="#5b2bd6" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="40" y="52" fill="#a98bff" font-size="17" font-weight="bold">Your home network (or your VPN)</text>
+  <!-- phone -->
+  <rect x="60" y="90" width="150" height="170" rx="20" fill="#26262c" stroke="#555" stroke-width="2"/>
+  <text x="135" y="160" fill="#fff" font-size="20" font-weight="bold" text-anchor="middle">Phone</text>
+  <text x="135" y="186" fill="#bbb" font-size="14" text-anchor="middle">app or browser</text>
+  <text x="135" y="208" fill="#bbb" font-size="14" text-anchor="middle">downloads for</text>
+  <text x="135" y="226" fill="#bbb" font-size="14" text-anchor="middle">offline</text>
+  <!-- arrow 1 -->
+  <line x1="215" y1="175" x2="335" y2="175" stroke="#a98bff" stroke-width="3"/>
+  <polygon points="335,167 351,175 335,183" fill="#a98bff"/>
+  <polygon points="231,167 215,175 231,183" fill="#a98bff"/>
+  <text x="283" y="160" fill="#ccc" font-size="13" text-anchor="middle">port 4570</text>
+  <!-- cortex server -->
+  <rect x="355" y="75" width="260" height="200" rx="16" fill="#2a2440" stroke="#5b2bd6" stroke-width="2"/>
+  <text x="485" y="112" fill="#fff" font-size="20" font-weight="bold" text-anchor="middle">Cortex server</text>
+  <text x="485" y="134" fill="#bbb" font-size="14" text-anchor="middle">a small Docker container</text>
+  <text x="380" y="168" fill="#ddd" font-size="14">• likes, dislikes, skips, history</text>
+  <text x="380" y="192" fill="#ddd" font-size="14">• radio, Your Mix, mixes</text>
+  <text x="380" y="216" fill="#ddd" font-size="14">• loudness, lyrics search</text>
+  <text x="380" y="248" fill="#a98bff" font-size="13">all in its data folder</text>
+  <!-- arrow 2 -->
+  <line x1="620" y1="175" x2="720" y2="175" stroke="#a98bff" stroke-width="3"/>
+  <polygon points="720,167 736,175 720,183" fill="#a98bff"/>
+  <polygon points="636,167 620,175 636,183" fill="#a98bff"/>
+  <!-- music servers -->
+  <rect x="740" y="85" width="180" height="80" rx="14" fill="#26262c" stroke="#555" stroke-width="2"/>
+  <text x="830" y="120" fill="#fff" font-size="17" font-weight="bold" text-anchor="middle">Navidrome</text>
+  <text x="830" y="144" fill="#bbb" font-size="13" text-anchor="middle">your music, likes</text>
+  <rect x="740" y="185" width="180" height="80" rx="14" fill="#26262c" stroke="#555" stroke-width="2"/>
+  <text x="830" y="220" fill="#fff" font-size="17" font-weight="bold" text-anchor="middle">or Jellyfin</text>
+  <text x="830" y="244" fill="#bbb" font-size="13" text-anchor="middle">one or more</text>
+  <!-- outside -->
+  <text x="480" y="322" fill="#888" font-size="14" text-anchor="middle">Nothing goes outside, except song lyrics from lrclib.net if you turn on ONLINE_LYRICS</text>
+</svg>

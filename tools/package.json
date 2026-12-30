@@ -1,0 +1,13 @@
+{
+  "name": "cortex-tools",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {},
+  "author": "Askew",
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "node-id3": "^0.2.9"
+  },
+  "private": true
+}

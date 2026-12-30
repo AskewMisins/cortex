@@ -1,0 +1,17 @@
+{
+  "appId": "io.github.askewmisins.cortex",
+  "appName": "Cortex",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#0f0f0f"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "initialViewportFitValueHint": "cover"
+    }
+  },
+  "server": {
+    "androidScheme": "http"
+  }
+}
